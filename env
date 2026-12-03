@@ -1,0 +1,12 @@
+
+
+CI_ENVIRONMENT = development
+
+database.default.DSN =
+database.default.hostname = ep-quiet-pond-bdvby0tz-pooler.c-8.us-east-2.aws.neon.tech
+database.default.database = neondb
+database.default.options = endpoint=ep-quiet-pond-bdvby0tz-pooler
+database.default.sslmode = require
+database.default.username = neondb_owner
+database.default.password = npg_sgnk9PfZdjY3
+database.default.DBDriver = Postgre
