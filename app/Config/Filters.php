@@ -2,6 +2,8 @@
 
 namespace Config;
 
+use App\Filters\ApiTokenFilter;
+use App\Filters\OperatorAuthFilter;
 use CodeIgniter\Config\Filters as BaseFilters;
 use CodeIgniter\Filters\Cors;
 use CodeIgniter\Filters\CSRF;
@@ -34,6 +36,8 @@ class Filters extends BaseFilters
         'forcehttps'    => ForceHTTPS::class,
         'pagecache'     => PageCache::class,
         'performance'   => PerformanceMetrics::class,
+        'apiToken'      => ApiTokenFilter::class,
+        'operatorAuth'  => OperatorAuthFilter::class,
     ];
 
     /**
@@ -72,6 +76,7 @@ class Filters extends BaseFilters
      */
     public array $globals = [
         'before' => [
+            'csrf' => ['except' => ['api/*']],
             // 'honeypot',
             // 'csrf',
             // 'invalidchars',

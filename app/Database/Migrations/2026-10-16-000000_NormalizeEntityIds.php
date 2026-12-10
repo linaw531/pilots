@@ -2,12 +2,30 @@
 
 namespace App\Database\Migrations;
 
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Migration;
 
 class NormalizeEntityIds extends Migration
 {
     public function up(): void
     {
+        /** @var BaseConnection $db */
+        $db = $this->db;
+
+        $countryFields = $db->getFieldNames('countries');
+        $rankFields    = $db->getFieldNames('ranks');
+        $pilotFields   = $db->getFieldNames('pilots');
+
+        if (
+            in_array('id', $countryFields, true) &&
+            in_array('id', $rankFields, true) &&
+            in_array('id', $pilotFields, true) &&
+            in_array('country_id', $pilotFields, true) &&
+            ! in_array('country_code', $pilotFields, true)
+        ) {
+            return;
+        }
+
         $this->dropForeignKeysForColumn('pilots', 'country_code');
         $this->dropForeignKeysForColumn('pilots', 'rank_id');
 
@@ -192,21 +210,35 @@ class NormalizeEntityIds extends Migration
 
     private function dropForeignKeysForColumn(string $table, string $column): void
     {
-        if ($this->db->DBDriver === 'Postgre' && $table === 'pilots') {
-            $constraints = [
-                'country_code' => 'pilots_country_code_foreign',
-                'rank_id'      => 'pilots_rank_id_foreign',
-                'country_id'   => 'fk_pilots_country_id',
-            ];
+        /** @var BaseConnection $db */
+        $db = $this->db;
 
-            if (isset($constraints[$column])) {
-                $this->forge->dropForeignKey($table, $constraints[$column]);
+        if ($this->db->DBDriver === 'Postgre' && $table === 'pilots') {
+            $foreignKeys = $db->query(
+                'SELECT tc.constraint_name
+                FROM information_schema.table_constraints tc
+                JOIN information_schema.key_column_usage kcu
+                    ON kcu.constraint_name = tc.constraint_name
+                    AND kcu.constraint_schema = tc.constraint_schema
+                    AND kcu.table_name = tc.table_name
+                WHERE tc.constraint_type = ?
+                    AND tc.table_schema = current_schema()
+                    AND tc.table_name = ?
+                    AND kcu.column_name = ?',
+                ['FOREIGN KEY', $table, $column]
+            )->getResultArray();
+
+            foreach ($foreignKeys as $foreignKey) {
+                $this->db->query(
+                    'ALTER TABLE ' . $db->escapeIdentifiers($table)
+                    . ' DROP CONSTRAINT ' . $db->escapeIdentifiers($foreignKey['constraint_name'])
+                );
             }
 
             return;
         }
 
-        foreach ($this->db->getForeignKeyData($table) as $foreignKey) {
+        foreach ($db->getForeignKeyData($table) as $foreignKey) {
             if (in_array($column, (array) $foreignKey->column_name, true)) {
                 $this->forge->dropForeignKey($table, $foreignKey->constraint_name);
             }

@@ -16,13 +16,27 @@ class Pilots extends ResourceController
      */
     private function getInput(): ?array
     {
+        $contentType = strtolower(trim(explode(';', $this->request->getHeaderLine('Content-Type'))[0]));
+        $body = (string) $this->request->getBody();
+        $isJson = $contentType === 'application/json' || (
+            str_starts_with($contentType, 'application/') &&
+            str_ends_with($contentType, '+json')
+        );
+
+        if (
+            ! $isJson ||
+            strlen($body) > 65536
+        ) {
+            return null;
+        }
+
         try {
             $input = $this->request->getJSON(true);
         } catch (HTTPException $e) {
             return null;
         }
 
-        return is_array($input) && ! empty($input)
+        return is_array($input) && ! empty($input) && ! array_is_list($input)
             ? $input
             : null;
     }
@@ -39,6 +53,7 @@ class Pilots extends ResourceController
             'rank_id',
             'pirep_filed',
             'flight_minutes',
+            'source_url',
         ]));
     }
 
@@ -58,26 +73,10 @@ class Pilots extends ResourceController
         array $input,
         bool $creating = true
     ): ?string {
-        if (
-            $creating &&
-            empty(trim((string) ($input['pilot_id'] ?? '')))
-        ) {
-            return 'pilot_id wajib diisi.';
-        }
-
-        if (
-            $creating &&
-            empty(trim((string) ($input['name'] ?? '')))
-        ) {
-            return 'name wajib diisi.';
-        }
-
-        if ($creating && ! isset($input['country_id'])) {
-            return 'country_id wajib diisi.';
-        }
-
-        if ($creating && ! isset($input['rank_id'])) {
-            return 'rank_id wajib diisi.';
+        foreach (['pilot_id', 'name', 'source_url'] as $field) {
+            if ($creating && ! array_key_exists($field, $input)) {
+                return "{$field} wajib diisi.";
+            }
         }
 
         foreach (
@@ -86,10 +85,12 @@ class Pilots extends ResourceController
             if (
                 array_key_exists($field, $input) &&
                 (
+                    $input[$field] !== null && $input[$field] !== '' &&
+                    ((! is_int($input[$field]) && ! is_string($input[$field])) ||
                     filter_var($input[$field], FILTER_VALIDATE_INT) === false ||
                     (int) $input[$field] < (
                         in_array($field, ['country_id', 'rank_id'], true) ? 1 : 0
-                    )
+                    ))
                 )
             ) {
                 return in_array($field, ['country_id', 'rank_id'], true)
@@ -98,17 +99,43 @@ class Pilots extends ResourceController
             }
         }
 
-        if (isset($input['pilot_id']) &&
-            strlen(trim((string) $input['pilot_id'])) > 10) {
-            return 'pilot_id maksimal 10 karakter.';
+        if (array_key_exists('pilot_id', $input)) {
+            if (! is_string($input['pilot_id']) || trim($input['pilot_id']) === '') {
+                return 'pilot_id wajib berupa teks dan tidak boleh kosong.';
+            }
+
+            if (strlen(trim($input['pilot_id'])) > 20) {
+                return 'pilot_id maksimal 20 karakter.';
+            }
         }
 
-        if (isset($input['name']) &&
-            trim((string) $input['name']) === '') {
-            return 'name tidak boleh kosong.';
+        if (array_key_exists('name', $input)) {
+            if (! is_string($input['name']) || trim($input['name']) === '') {
+                return 'name wajib berupa teks dan tidak boleh kosong.';
+            }
+        }
+
+        if (array_key_exists('source_url', $input)) {
+            if (! is_string($input['source_url']) || filter_var($input['source_url'], FILTER_VALIDATE_URL) === false) {
+                return 'source_url harus berupa URL yang valid.';
+            }
         }
 
         return null;
+    }
+
+    private function databaseErrorStatus(DatabaseException $e): int
+    {
+        $code = (string) $e->getCode();
+        $previous = $e->getPrevious();
+
+        if ($previous instanceof \PDOException && isset($previous->errorInfo[0])) {
+            $code = (string) $previous->errorInfo[0];
+        }
+
+        return str_starts_with($code, '23') || in_array($code, ['1062', '1451', '1452'], true)
+            ? 409
+            : 500;
     }
 
     /**
@@ -130,7 +157,17 @@ class Pilots extends ResourceController
      */
     public function index()
     {
-        $q = trim((string) $this->request->getGet('q'));
+        $query = $this->request->getGet('q');
+
+        if ($query !== null && ! is_string($query)) {
+            return $this->fail('q harus berupa teks.', 400);
+        }
+
+        $q = trim((string) $query);
+
+        if (strlen($q) > 100) {
+            return $this->fail('q maksimal 100 karakter.', 400);
+        }
 
         $builder = $this->model->withRelations();
 
@@ -214,8 +251,10 @@ class Pilots extends ResourceController
 
         $input['pilot_id'] = trim((string) $input['pilot_id']);
         $input['name'] = trim((string) $input['name']);
-        $input['country_id'] = (int) $input['country_id'];
-        $input['rank_id'] = (int) $input['rank_id'];
+        foreach (['country_id', 'rank_id', 'pirep_filed', 'flight_minutes'] as $field) {
+            $input[$field] = isset($input[$field]) && $input[$field] !== '' ? (int) $input[$field] : null;
+        }
+        $input['source_url'] = trim((string) ($input['source_url'] ?? '')) ?: null;
 
         try {
             if (! $this->model->insert($input)) {
@@ -225,8 +264,8 @@ class Pilots extends ResourceController
             }
         } catch (DatabaseException $e) {
             return $this->fail(
-                'Pilot gagal ditambahkan. Periksa apakah pilot_id sudah digunakan serta country_id dan rank_id tersedia.',
-                409
+                'Pilot gagal ditambahkan. Periksa data yang dikirim dan coba lagi.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -290,10 +329,20 @@ class Pilots extends ResourceController
             $input['name'] = trim((string) $input['name']);
         }
 
-        foreach (['country_id', 'rank_id'] as $field) {
-            if (isset($input[$field])) {
+        foreach (['country_id', 'rank_id', 'pirep_filed', 'flight_minutes'] as $field) {
+            if (array_key_exists($field, $input)) {
+                if ($input[$field] === '') {
+                    $input[$field] = null;
+                }
+                if ($input[$field] === null) {
+                    continue;
+                }
                 $input[$field] = (int) $input[$field];
             }
+        }
+
+        if (isset($input['source_url'])) {
+            $input['source_url'] = trim((string) $input['source_url']) ?: null;
         }
 
         try {
@@ -304,8 +353,8 @@ class Pilots extends ResourceController
             }
         } catch (DatabaseException $e) {
             return $this->fail(
-                'Pilot gagal diperbarui. Periksa country_id dan rank_id yang dikirim.',
-                409
+                'Pilot gagal diperbarui. Periksa data yang dikirim dan coba lagi.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -342,8 +391,8 @@ class Pilots extends ResourceController
             }
         } catch (DatabaseException $e) {
             return $this->fail(
-                'Pilot tidak dapat dihapus karena terjadi masalah pada database.',
-                409
+                'Pilot gagal dihapus karena terjadi masalah pada database.',
+                $this->databaseErrorStatus($e)
             );
         }
 

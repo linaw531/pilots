@@ -8,8 +8,12 @@ class CreatePilots extends Migration
 {
     public function up(): void
     {
-        // Tabel countries
         $this->forge->addField([
+            'id' => [
+                'type'           => 'INT',
+                'auto_increment' => true,
+                'null'           => false,
+            ],
             'country_code' => [
                 'type'       => 'CHAR',
                 'constraint' => 2,
@@ -21,12 +25,12 @@ class CreatePilots extends Migration
             ],
         ]);
 
-        $this->forge->addKey('country_code', true);
+        $this->forge->addPrimaryKey('id', 'pk_countries_id');
+        $this->forge->addUniqueKey('country_code', 'countries_country_code_unique');
         $this->forge->createTable('countries');
 
-        // Tabel ranks
         $this->forge->addField([
-            'rank_id' => [
+            'id' => [
                 'type'           => 'INT',
                 'auto_increment' => true,
                 'null'           => false,
@@ -37,11 +41,15 @@ class CreatePilots extends Migration
             ],
         ]);
 
-        $this->forge->addKey('rank_id', true);
+        $this->forge->addPrimaryKey('id', 'pk_ranks_id');
         $this->forge->createTable('ranks');
 
-        // Tabel pilots
         $this->forge->addField([
+            'id' => [
+                'type'           => 'INT',
+                'auto_increment' => true,
+                'null'           => false,
+            ],
             'pilot_id' => [
                 'type'       => 'VARCHAR',
                 'constraint' => 10,
@@ -51,10 +59,9 @@ class CreatePilots extends Migration
                 'type' => 'TEXT',
                 'null' => false,
             ],
-            'country_code' => [
-                'type'       => 'CHAR',
-                'constraint' => 2,
-                'null'       => false,
+            'country_id' => [
+                'type' => 'INT',
+                'null' => false,
             ],
             'pirep_filed' => [
                 'type' => 'INT',
@@ -70,24 +77,34 @@ class CreatePilots extends Migration
             ],
         ]);
 
-        $this->forge->addKey('pilot_id', true);
-        $this->forge->addKey('country_code');
+        $this->forge->addPrimaryKey('id', 'pk_pilots_id');
+        $this->forge->addUniqueKey('pilot_id', 'pilots_pilot_id_unique');
+        $this->forge->addKey('country_id', false, false, 'pilots_country_id_index');
         $this->forge->addKey('rank_id');
 
+        $countryForeignKeyName = $this->db->DBDriver === 'SQLite3'
+            ? ''
+            : 'fk_pilots_country_id';
+        $rankForeignKeyName = $this->db->DBDriver === 'SQLite3'
+            ? ''
+            : 'fk_pilots_rank_id';
+
         $this->forge->addForeignKey(
-            'country_code',
+            'country_id',
             'countries',
-            'country_code',
+            'id',
             'CASCADE',
-            'RESTRICT'
+            'RESTRICT',
+            $countryForeignKeyName
         );
 
         $this->forge->addForeignKey(
             'rank_id',
             'ranks',
-            'rank_id',
+            'id',
             'CASCADE',
-            'RESTRICT'
+            'RESTRICT',
+            $rankForeignKeyName
         );
 
         $this->forge->createTable('pilots');
@@ -95,7 +112,6 @@ class CreatePilots extends Migration
 
     public function down(): void
     {
-        // Hapus tabel anak terlebih dahulu
         $this->forge->dropTable('pilots');
         $this->forge->dropTable('ranks');
         $this->forge->dropTable('countries');

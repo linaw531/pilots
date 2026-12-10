@@ -3,6 +3,7 @@
 namespace Config;
 
 use CodeIgniter\Database\Config;
+use InvalidArgumentException;
 
 /**
  * Database Configuration
@@ -198,6 +199,40 @@ class Database extends Config
     public function __construct()
     {
         parent::__construct();
+
+        $databaseUrl = env('DATABASE_URL', '');
+
+        if (is_string($databaseUrl) && trim($databaseUrl) !== '') {
+            $parts = parse_url(trim($databaseUrl));
+
+            if (
+                $parts === false ||
+                ! isset($parts['scheme'], $parts['host'], $parts['path']) ||
+                ! in_array(strtolower($parts['scheme']), ['postgres', 'postgresql'], true)
+            ) {
+                throw new InvalidArgumentException('DATABASE_URL must be a valid PostgreSQL connection URL.');
+            }
+
+            $query = [];
+            parse_str($parts['query'] ?? '', $query);
+            $database = rawurldecode(ltrim($parts['path'], '/'));
+
+            if ($database === '') {
+                throw new InvalidArgumentException('DATABASE_URL must include a database name.');
+            }
+
+            $this->default = array_replace($this->default, [
+                'DSN'      => '',
+                'hostname' => rawurldecode($parts['host']),
+                'username' => rawurldecode($parts['user'] ?? ''),
+                'password' => isset($parts['pass']) ? rawurldecode($parts['pass']) : '',
+                'database' => $database,
+                'DBDriver' => 'Postgre',
+                'port'     => (int) ($parts['port'] ?? 5432),
+                'options'  => (string) ($query['options'] ?? ''),
+                'sslmode'  => env('DB_SSLMODE', $query['sslmode'] ?? 'prefer'),
+            ]);
+        }
 
         // Ensure that we always set the database group to 'tests' if
         // we are currently running an automated test suite, so that

@@ -34,17 +34,45 @@ class Countries extends ResourceController
      */
     private function getInput(): ?array
     {
+        $contentType = strtolower(trim(explode(';', $this->request->getHeaderLine('Content-Type'))[0]));
+        $body = (string) $this->request->getBody();
+        $isJson = $contentType === 'application/json' || (
+            str_starts_with($contentType, 'application/') &&
+            str_ends_with($contentType, '+json')
+        );
+
+        if (
+            ! $isJson ||
+            strlen($body) > 65536
+        ) {
+            return null;
+        }
+
         try {
             $input = $this->request->getJSON(true);
         } catch (HTTPException $e) {
             return null;
         }
 
-        if (! is_array($input) || empty($input)) {
+        if (! is_array($input) || empty($input) || array_is_list($input)) {
             return null;
         }
 
         return $input;
+    }
+
+    private function databaseErrorStatus(DatabaseException $e): int
+    {
+        $code = (string) $e->getCode();
+        $previous = $e->getPrevious();
+
+        if ($previous instanceof \PDOException && isset($previous->errorInfo[0])) {
+            $code = (string) $previous->errorInfo[0];
+        }
+
+        return str_starts_with($code, '23') || in_array($code, ['1062', '1451', '1452'], true)
+            ? 409
+            : 500;
     }
 
     /**
@@ -55,7 +83,17 @@ class Countries extends ResourceController
      */
     public function index()
     {
-        $q = trim((string) $this->request->getGet('q'));
+        $query = $this->request->getGet('q');
+
+        if ($query !== null && ! is_string($query)) {
+            return $this->fail('q harus berupa teks.', 400);
+        }
+
+        $q = trim((string) $query);
+
+        if (strlen($q) > 100) {
+            return $this->fail('q maksimal 100 karakter.', 400);
+        }
 
         $builder = $this->model;
 
@@ -143,8 +181,10 @@ class Countries extends ResourceController
         if (
             ! isset($input['country_code']) ||
             ! isset($input['country_name']) ||
-            trim((string) $input['country_code']) === '' ||
-            trim((string) $input['country_name']) === ''
+            ! is_string($input['country_code']) ||
+            ! is_string($input['country_name']) ||
+            trim($input['country_code']) === '' ||
+            trim($input['country_name']) === ''
         ) {
             return $this->fail(
                 'country_code dan country_name wajib diisi.',
@@ -178,8 +218,8 @@ class Countries extends ResourceController
             }
         } catch (DatabaseException $e) {
             return $this->fail(
-                'Negara gagal ditambahkan. country_code mungkin sudah digunakan.',
-                409
+                'Negara gagal ditambahkan. Periksa data yang dikirim dan coba lagi.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -244,9 +284,11 @@ class Countries extends ResourceController
         }
 
         if (isset($input['country_name'])) {
-            $input['country_name'] = trim(
-                (string) $input['country_name']
-            );
+            if (! is_string($input['country_name'])) {
+                return $this->fail('country_name harus berupa teks.', 400);
+            }
+
+            $input['country_name'] = trim($input['country_name']);
 
             if ($input['country_name'] === '') {
                 return $this->fail(
@@ -256,9 +298,16 @@ class Countries extends ResourceController
             }
         }
 
-        if (! $this->model->update($id, $input)) {
-            return $this->failValidationErrors(
-                $this->model->errors()
+        try {
+            if (! $this->model->update($id, $input)) {
+                return $this->failValidationErrors(
+                    $this->model->errors()
+                );
+            }
+        } catch (DatabaseException $e) {
+            return $this->fail(
+                'Negara gagal diperbarui karena terjadi masalah pada database.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -299,11 +348,11 @@ class Countries extends ResourceController
                     500
                 );
             }
-        } catch (\CodeIgniter\Database\Exceptions\DatabaseException $e) {
+        } catch (DatabaseException $e) {
             // Negara mungkin masih direferensikan oleh tabel pilots.
             return $this->fail(
                 'Negara tidak dapat dihapus karena masih digunakan oleh data pilot.',
-                409
+                $this->databaseErrorStatus($e)
             );
         }
 

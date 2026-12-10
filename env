@@ -1,12 +1,21 @@
-
-
+# Copy this file to .env for local development.
 CI_ENVIRONMENT = development
+app.baseURL = 'http://localhost:8081/'
+APP_ADMIN_PASSWORD = set-a-private-password-at-least-16-characters
 
-database.default.DSN =
-database.default.hostname = ep-quiet-pond-bdvby0tz-pooler.c-8.us-east-2.aws.neon.tech
-database.default.database = neondb
-database.default.options = endpoint=ep-quiet-pond-bdvby0tz-pooler
-database.default.sslmode = require
-database.default.username = neondb_owner
-database.default.password = npg_sgnk9PfZdjY3
+# Set a PostgreSQL connection URL, for example from Railway's PostgreSQL service.
+# Keep this empty locally if using the database.default.* settings below.
+DATABASE_URL =
+
+# Generate a unique token with: openssl rand -hex 32
+# All /api/* endpoints require this token in an Authorization: Bearer header.
+API_BEARER_TOKEN =
+
+# Local PostgreSQL fallback. Do not put production credentials in this file.
+database.default.hostname = localhost
+database.default.database = pilots
+database.default.username = postgres
+database.default.password =
 database.default.DBDriver = Postgre
+database.default.port = 5432
+database.default.sslmode = prefer

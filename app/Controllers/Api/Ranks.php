@@ -24,15 +24,43 @@ class Ranks extends ResourceController
      */
     private function getInput(): ?array
     {
+        $contentType = strtolower(trim(explode(';', $this->request->getHeaderLine('Content-Type'))[0]));
+        $body = (string) $this->request->getBody();
+        $isJson = $contentType === 'application/json' || (
+            str_starts_with($contentType, 'application/') &&
+            str_ends_with($contentType, '+json')
+        );
+
+        if (
+            ! $isJson ||
+            strlen($body) > 65536
+        ) {
+            return null;
+        }
+
         try {
             $input = $this->request->getJSON(true);
         } catch (HTTPException $e) {
             return null;
         }
 
-        return is_array($input) && ! empty($input)
+        return is_array($input) && ! empty($input) && ! array_is_list($input)
             ? $input
             : null;
+    }
+
+    private function databaseErrorStatus(DatabaseException $e): int
+    {
+        $code = (string) $e->getCode();
+        $previous = $e->getPrevious();
+
+        if ($previous instanceof \PDOException && isset($previous->errorInfo[0])) {
+            $code = (string) $previous->errorInfo[0];
+        }
+
+        return str_starts_with($code, '23') || in_array($code, ['1062', '1451', '1452'], true)
+            ? 409
+            : 500;
     }
 
     /**
@@ -43,7 +71,17 @@ class Ranks extends ResourceController
      */
     public function index()
     {
-        $q = trim((string) $this->request->getGet('q'));
+        $query = $this->request->getGet('q');
+
+        if ($query !== null && ! is_string($query)) {
+            return $this->fail('q harus berupa teks.', 400);
+        }
+
+        $q = trim((string) $query);
+
+        if (strlen($q) > 100) {
+            return $this->fail('q maksimal 100 karakter.', 400);
+        }
 
         $builder = $this->model;
 
@@ -122,9 +160,9 @@ class Ranks extends ResourceController
         }
 
         // ID dibuat otomatis oleh database.
-        $rankName = trim((string) ($input['rank_name'] ?? ''));
+        $rankName = $input['rank_name'] ?? null;
 
-        if ($rankName === '') {
+        if (! is_string($rankName) || trim($rankName) === '') {
             return $this->fail(
                 'rank_name wajib diisi.',
                 400
@@ -136,9 +174,16 @@ class Ranks extends ResourceController
             'rank_name' => $rankName,
         ];
 
-        if (! $this->model->insert($data)) {
-            return $this->failValidationErrors(
-                $this->model->errors()
+        try {
+            if (! $this->model->insert($data)) {
+                return $this->failValidationErrors(
+                    $this->model->errors()
+                );
+            }
+        } catch (DatabaseException $e) {
+            return $this->fail(
+                'Rank gagal ditambahkan karena terjadi masalah pada database.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -187,9 +232,9 @@ class Ranks extends ResourceController
             );
         }
 
-        $rankName = trim((string) ($input['rank_name'] ?? ''));
+        $rankName = $input['rank_name'] ?? null;
 
-        if ($rankName === '') {
+        if (! is_string($rankName) || trim($rankName) === '') {
             return $this->fail(
                 'rank_name wajib diisi dan tidak boleh kosong.',
                 400
@@ -197,11 +242,18 @@ class Ranks extends ResourceController
         }
 
         // Hanya rank_name yang boleh diperbarui.
-        if (! $this->model->update($id, [
-            'rank_name' => $rankName,
-        ])) {
-            return $this->failValidationErrors(
-                $this->model->errors()
+        try {
+            if (! $this->model->update($id, [
+                'rank_name' => trim($rankName),
+            ])) {
+                return $this->failValidationErrors(
+                    $this->model->errors()
+                );
+            }
+        } catch (DatabaseException $e) {
+            return $this->fail(
+                'Rank gagal diperbarui karena terjadi masalah pada database.',
+                $this->databaseErrorStatus($e)
             );
         }
 
@@ -248,7 +300,7 @@ class Ranks extends ResourceController
         } catch (DatabaseException $e) {
             return $this->fail(
                 'Rank tidak dapat dihapus karena mungkin masih digunakan oleh data pilot.',
-                409
+                $this->databaseErrorStatus($e)
             );
         }
 

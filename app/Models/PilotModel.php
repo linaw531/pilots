@@ -17,6 +17,7 @@ class PilotModel extends Model
         'rank_id',
         'pirep_filed',
         'flight_minutes',
+        'source_url',
     ];
 
     /**
@@ -27,7 +28,7 @@ class PilotModel extends Model
     {
         return $this->select(
             'pilots.id, pilots.pilot_id, pilots.name, pilots.country_id, '
-                . 'pilots.rank_id, pilots.pirep_filed, pilots.flight_minutes, '
+                . 'pilots.rank_id, pilots.pirep_filed, pilots.flight_minutes, pilots.source_url, '
                 . 'countries.country_code, countries.country_name, ranks.rank_name'
         )
             ->join('countries', 'countries.id = pilots.country_id', 'left')
