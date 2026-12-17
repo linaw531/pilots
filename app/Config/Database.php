@@ -198,6 +198,18 @@ class Database extends Config
 
     public function __construct()
     {
+        $databaseUrl = getenv('DATABASE_URL') ?: ($_ENV['DATABASE_URL'] ?? '');
+
+        if ($databaseUrl) {
+            $url = parse_url($databaseUrl);
+            $this->default['hostname'] = $url['host'] ?? '';
+            $this->default['username'] = $url['user'] ?? '';
+            $this->default['password'] = $url['pass'] ?? '';
+            $this->default['database'] = ltrim($url['path'] ?? '', '/');
+            $this->default['port']     = $url['port'] ?? 5432;
+            $this->default['DBDriver'] = 'Postgre';
+        }
+
         parent::__construct();
 
         $databaseUrl = env('DATABASE_URL', '');
